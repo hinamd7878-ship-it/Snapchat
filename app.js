@@ -11,263 +11,365 @@ const image = document.getElementById("profile-image");
 const title = document.getElementById("profile-title");
 const toast = document.getElementById("toast");
 
-let currentDataUrl = "";
-let currentFilename = "snapview-profile.jpg";
+let currentProfileUrl = "";
+let currentBannerUrl = "";
+let currentFilename = "snapview-profile";
 let toastTimer = null;
 
 // Notifications
 function notify(message) {
-    toast.textContent = message;
-    toast.classList.add("show");
+  toast.textContent = message;
+  toast.classList.add("show");
 
-    clearTimeout(toastTimer);
+  clearTimeout(toastTimer);
 
-    toastTimer = setTimeout(() => {
-        toast.classList.remove("show");
-    }, 2500);
+  toastTimer = setTimeout(() => {
+    toast.classList.remove("show");
+  }, 2500);
 }
 
 // Loading state
 function setBusy(busy) {
-    searchBtn.disabled = busy;
+  searchBtn.disabled = busy;
 
-    searchBtn.querySelector(".btn-label").textContent =
-        busy ? "Searching..." : "View profile picture";
+  searchBtn.querySelector(".btn-label").textContent =
+    busy ? "Searching..." : "View profile picture";
 
-    loading.hidden = !busy;
+  loading.hidden = !busy;
 }
 
 // Validate Snapchat URL
 function validSnapchatUrl(value) {
-    try {
-        const u = new URL(value);
+  try {
+    const u = new URL(value);
 
-        return (
-            u.protocol === "https:" &&
-            ["snapchat.com", "www.snapchat.com"].includes(u.hostname) &&
-            u.pathname.startsWith("/add/") &&
-            u.pathname.split("/").filter(Boolean).length === 2
-        );
-
-    } catch {
-        return false;
-    }
+    return (
+      u.protocol === "https:" &&
+      ["snapchat.com", "www.snapchat.com"].includes(u.hostname) &&
+      u.pathname.startsWith("/add/") &&
+      u.pathname.split("/").filter(Boolean).length === 2
+    );
+  } catch {
+    return false;
+  }
 }
+
+// Build image proxy URL
+function getImageProxyUrl(imageUrl) {
+  return `${API_BASE}/api/image?url=${encodeURIComponent(imageUrl)}`;
+}
+
+// Download an image
+async function downloadImage(imageUrl, filename) {
+  if (!imageUrl) {
+    notify("This image is not available.");
+    return;
+  }
+
+  const response = await fetch(imageUrl);
+
+  if (!response.ok) {
+    throw new Error("Image download failed.");
+  }
+
+  const blob = await response.blob();
+  const blobUrl = URL.createObjectURL(blob);
+
+  const link = document.createElement("a");
+  link.href = blobUrl;
+  link.download = filename;
+
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+}
+
+// Create banner preview section dynamically.
+// No extra HTML file or backend is needed.
+const bannerSection = document.createElement("section");
+
+bannerSection.id = "banner-section";
+bannerSection.hidden = true;
+
+bannerSection.style.cssText = `
+  margin-top: 24px;
+  padding: 18px;
+  border: 1px solid rgba(180, 140, 255, 0.25);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.03);
+`;
+
+const bannerHeading = document.createElement("h3");
+bannerHeading.textContent = "Profile Banner";
+bannerHeading.style.cssText = `
+  margin: 0 0 14px;
+  font-size: 17px;
+`;
+
+const bannerImage = document.createElement("img");
+bannerImage.alt = "Snapchat profile banner";
+bannerImage.style.cssText = `
+  display: block;
+  width: 100%;
+  max-height: 260px;
+  object-fit: contain;
+  border-radius: 10px;
+  background: rgba(0,0,0,0.2);
+`;
+
+const bannerDownloadButton = document.createElement("button");
+bannerDownloadButton.type = "button";
+bannerDownloadButton.textContent = "Download Banner";
+bannerDownloadButton.style.cssText = `
+  display: block;
+  width: 100%;
+  margin-top: 14px;
+  padding: 13px;
+  border: 0;
+  border-radius: 10px;
+  background: linear-gradient(90deg, #a879ff, #d08cff);
+  color: #171020;
+  font-weight: 700;
+  cursor: pointer;
+`;
+
+const bannerUnavailable = document.createElement("p");
+bannerUnavailable.textContent =
+  "No publicly accessible banner was found for this profile.";
+bannerUnavailable.style.cssText = `
+  margin: 0;
+  color: #b9a9d3;
+  font-size: 14px;
+`;
+
+bannerSection.append(
+  bannerHeading,
+  bannerImage,
+  bannerDownloadButton,
+  bannerUnavailable
+);
+
+result.appendChild(bannerSection);
 
 // Search profile
 form.addEventListener("submit", async (event) => {
+  event.preventDefault();
 
-    event.preventDefault();
+  const url = urlInput.value.trim();
 
-    const url = urlInput.value.trim();
+  result.hidden = true;
+  errorBox.hidden = true;
 
-    result.hidden = true;
-    errorBox.hidden = true;
+  currentProfileUrl = "";
+  currentBannerUrl = "";
 
-    currentDataUrl = "";
+  bannerSection.hidden = true;
+  bannerImage.removeAttribute("src");
 
-    if (!validSnapchatUrl(url)) {
-        errorBox.textContent =
-            "Please enter a valid Snapchat profile URL, for example https://www.snapchat.com/add/username";
+  if (!validSnapchatUrl(url)) {
+    errorBox.textContent =
+      "Please enter a valid Snapchat profile URL, for example https://www.snapchat.com/add/username";
 
-        errorBox.hidden = false;
-        return;
-    }
+    errorBox.hidden = false;
+    return;
+  }
 
-    setBusy(true);
+  setBusy(true);
+
+  try {
+    const response = await fetch(`${API_BASE}/api/preview`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ url })
+    });
+
+    let data;
 
     try {
-
-        const response = await fetch(`${API_BASE}/api/preview`, {
-            method: "POST",
-
-            headers: {
-                "Content-Type": "application/json"
-            },
-
-            body: JSON.stringify({
-                url: url
-            })
-        });
-
-        let data;
-
-        try {
-            data = await response.json();
-        } catch {
-            throw new Error(
-                "Invalid response from Cloudflare Worker."
-            );
-        }
-
-        if (!response.ok) {
-            throw new Error(
-                data.error || `Server error: ${response.status}`
-            );
-        }
-
-        if (!data.imageUrl) {
-            throw new Error(
-                "No public profile image URL was returned."
-            );
-        }
-
-        currentDataUrl =
-            `${API_BASE}/api/image?url=${encodeURIComponent(data.imageUrl)}`;
-
-        currentFilename =
-            data.filename || "snapview-profile.jpg";
-
-        // Load image before showing result
-        image.onload = () => {
-            result.hidden = false;
-
-            result.scrollIntoView({
-                behavior: "smooth",
-                block: "nearest"
-            });
-        };
-
-        image.onerror = () => {
-            result.hidden = true;
-
-            errorBox.textContent =
-                "Profile image could not be loaded. Please try another public profile.";
-
-            errorBox.hidden = false;
-
-            currentDataUrl = "";
-        };
-
-        title.textContent =
-            data.title || "Snapchat profile";
-
-        image.src = currentDataUrl;
-
-    } catch (error) {
-
-        console.error("SnapView API Error:", error);
-
-        if (error instanceof TypeError) {
-            errorBox.textContent =
-                "Failed to connect to Cloudflare Worker. Check Worker URL, deployment and CORS settings.";
-        } else {
-            errorBox.textContent =
-                error.message || "Something went wrong. Please try again.";
-        }
-
-        errorBox.hidden = false;
-
-    } finally {
-
-        setBusy(false);
-
+      data = await response.json();
+    } catch {
+      throw new Error("Invalid response from Cloudflare Worker.");
     }
 
+    if (!response.ok) {
+      throw new Error(data.error || `Server error: ${response.status}`);
+    }
+
+    // Support old imageUrl response as a fallback.
+    const profileSource = data.profileImageUrl || data.imageUrl || null;
+    const bannerSource = data.bannerImageUrl || null;
+
+    if (!profileSource && !bannerSource) {
+      throw new Error("No public profile images were returned.");
+    }
+
+    title.textContent = data.title || "Snapchat profile";
+
+    // Profile picture
+    if (profileSource) {
+      currentProfileUrl = getImageProxyUrl(profileSource);
+
+      image.onload = () => {
+        result.hidden = false;
+        result.scrollIntoView({
+          behavior: "smooth",
+          block: "nearest"
+        });
+      };
+
+      image.onerror = () => {
+        currentProfileUrl = "";
+
+        errorBox.textContent =
+          "Profile picture could not be loaded.";
+
+        errorBox.hidden = false;
+      };
+
+      image.src = currentProfileUrl;
+    } else {
+      image.removeAttribute("src");
+      image.alt = "Profile picture unavailable";
+    }
+
+    // Profile banner
+    if (bannerSource) {
+      currentBannerUrl = getImageProxyUrl(bannerSource);
+
+      bannerImage.onload = () => {
+        bannerImage.hidden = false;
+        bannerDownloadButton.hidden = false;
+        bannerUnavailable.hidden = true;
+        bannerSection.hidden = false;
+      };
+
+      bannerImage.onerror = () => {
+        currentBannerUrl = "";
+        bannerImage.hidden = true;
+        bannerDownloadButton.hidden = true;
+        bannerUnavailable.hidden = false;
+        bannerSection.hidden = false;
+      };
+
+      bannerImage.hidden = false;
+      bannerDownloadButton.hidden = false;
+      bannerUnavailable.hidden = true;
+      bannerImage.src = currentBannerUrl;
+
+    } else {
+      currentBannerUrl = "";
+      bannerImage.hidden = true;
+      bannerDownloadButton.hidden = true;
+      bannerUnavailable.hidden = false;
+      bannerSection.hidden = false;
+    }
+
+    // Show result even if only banner is available.
+    if (!profileSource) {
+      result.hidden = false;
+      result.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest"
+      });
+    }
+
+  } catch (error) {
+    console.error("SnapView API Error:", error);
+
+    errorBox.textContent =
+      error instanceof TypeError
+        ? "Failed to connect to Cloudflare Worker. Check Worker URL and CORS settings."
+        : error.message || "Something went wrong. Please try again.";
+
+    errorBox.hidden = false;
+
+  } finally {
+    setBusy(false);
+  }
 });
 
 // Clear input
 document.getElementById("clear-btn").addEventListener("click", () => {
+  urlInput.value = "";
 
-    urlInput.value = "";
+  result.hidden = true;
+  errorBox.hidden = true;
 
-    result.hidden = true;
-    errorBox.hidden = true;
+  image.removeAttribute("src");
+  bannerImage.removeAttribute("src");
 
-    image.removeAttribute("src");
+  bannerSection.hidden = true;
 
-    currentDataUrl = "";
+  currentProfileUrl = "";
+  currentBannerUrl = "";
 
-    urlInput.focus();
-
+  urlInput.focus();
 });
 
-// Download image
+// Download profile picture
 document.getElementById("download-btn").addEventListener("click", async () => {
+  try {
+    await downloadImage(
+      currentProfileUrl,
+      `${currentFilename}-picture.jpg`
+    );
 
-    if (!currentDataUrl) {
-        notify("Search for a profile image first.");
-        return;
-    }
-
-    try {
-
-        const response = await fetch(currentDataUrl);
-
-        if (!response.ok) {
-            throw new Error("Image download failed.");
-        }
-
-        const blob = await response.blob();
-
-        const blobUrl = URL.createObjectURL(blob);
-
-        const link = document.createElement("a");
-
-        link.href = blobUrl;
-        link.download = currentFilename;
-
-        document.body.appendChild(link);
-
-        link.click();
-        link.remove();
-
-        URL.revokeObjectURL(blobUrl);
-
-        notify("Image download started.");
-
-    } catch (error) {
-
-        console.error(error);
-
-        notify("Download failed. Please try again.");
-
-    }
-
+    notify("Profile picture download started.");
+  } catch (error) {
+    console.error(error);
+    notify("Profile picture download failed.");
+  }
 });
 
-// Copy image
+// Download banner
+bannerDownloadButton.addEventListener("click", async () => {
+  try {
+    await downloadImage(
+      currentBannerUrl,
+      `${currentFilename}-banner.jpg`
+    );
+
+    notify("Banner download started.");
+  } catch (error) {
+    console.error(error);
+    notify("Banner download failed.");
+  }
+});
+
+// Copy profile picture
 document.getElementById("copy-btn").addEventListener("click", async () => {
+  if (!currentProfileUrl) {
+    notify("Profile picture is not available.");
+    return;
+  }
 
-    if (!currentDataUrl) {
-        notify("Search for a profile image first.");
-        return;
+  try {
+    const response = await fetch(currentProfileUrl);
+
+    if (!response.ok) {
+      throw new Error("Could not fetch image.");
     }
 
-    try {
+    const blob = await response.blob();
 
-        const response = await fetch(currentDataUrl);
+    if (navigator.clipboard && window.ClipboardItem) {
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          [blob.type]: blob
+        })
+      ]);
 
-        if (!response.ok) {
-            throw new Error("Could not fetch image.");
-        }
-
-        const blob = await response.blob();
-
-        if (navigator.clipboard && window.ClipboardItem) {
-
-            await navigator.clipboard.write([
-                new ClipboardItem({
-                    [blob.type]: blob
-                })
-            ]);
-
-            notify("Image copied successfully.");
-
-        } else {
-
-            await navigator.clipboard.writeText(currentDataUrl);
-
-            notify("Image link copied.");
-
-        }
-
-    } catch (error) {
-
-        console.error(error);
-
-        notify("Copy failed. Check browser clipboard permissions.");
-
+      notify("Profile picture copied successfully.");
+    } else {
+      await navigator.clipboard.writeText(currentProfileUrl);
+      notify("Profile image link copied.");
     }
-
+  } catch (error) {
+    console.error(error);
+    notify("Copy failed. Check browser clipboard permissions.");
+  }
 });
