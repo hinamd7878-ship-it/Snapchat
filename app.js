@@ -1,6 +1,6 @@
 // Set this to your deployed Cloudflare Worker URL, e.g.
 // https://snapview-api.YOUR-SUBDOMAIN.workers.dev
-const API_BASE = window.SNAPVIEW_API_BASE || "https://patient-math-d324.gith3620.workers.dev/";
+const API_BASE = "https://patient-math-d324.gith3620.workers.dev";
 
 const form = document.getElementById("lookup-form");
 const urlInput = document.getElementById("profile-url");
