@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#100d20">
+  <meta name="description" content="Preview and download publicly accessible Snapchat profile images with SnapView.">
+  <title>SnapView — Snapchat Profile Picture Viewer</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="SnapView home"><span class="brand-icon">S</span><span>snap<span class="brand-light">view</span></span></a>
+    <nav><a href="#how">How it works</a><a href="#faq">FAQ</a></nav>
+    <a class="top-cta" href="#viewer">Try it now <span>↗</span></a>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="eyebrow"><span class="live-dot"></span> SIMPLE. FAST. PRIVATE.</div>
+      <h1>See the profile.<br><span>Keep the picture.</span></h1>
+      <p class="hero-copy">Preview publicly available Snapchat profile pictures in a few clicks. No account sign-in needed.</p>
+
+      <section class="viewer-card" id="viewer" aria-label="Snapchat profile image viewer">
+        <div class="card-head"><div><span class="mini-icon">◎</span><strong>Profile picture viewer</strong></div><span class="secure"><span>●</span> Secure lookup</span></div>
+        <form id="lookup-form">
+          <label for="profile-url">Snapchat profile URL</label>
+          <div class="url-input-wrap"><span class="link-icon">↗</span><input id="profile-url" type="url" placeholder="https://www.snapchat.com/add/username" autocomplete="url" required><button id="clear-btn" type="button" aria-label="Clear URL" title="Clear">×</button></div>
+          <button class="search-btn" id="search-btn" type="submit"><span class="btn-label">View profile picture</span><span class="btn-arrow">→</span></button>
+        </form>
+        <p class="input-hint"><span>ⓘ</span> Paste a public Snapchat profile link to get started.</p>
+        <div class="error-box" id="error-box" role="alert" hidden></div>
+        <div class="result" id="result" hidden>
+          <div class="result-top"><span class="result-label">PROFILE IMAGE</span><span class="result-ready"><i></i> Preview ready</span></div>
+          <div class="image-stage"><img id="profile-image" alt="Snapchat profile picture preview"><div class="image-sheen"></div></div>
+          <p class="profile-title" id="profile-title">Snapchat profile</p>
+          <div class="result-actions"><button class="download-btn" id="download-btn"><span>↓</span> Download image</button><button class="secondary-btn" id="copy-btn">Copy image</button></div>
+        </div>
+        <div class="loading" id="loading" hidden><div class="loader"></div><strong>Finding public profile image…</strong><span>This can take a few seconds</span></div>
+      </section>
+      <div class="trust-row"><span>✓ No Snapchat login</span><span>✓ No account password</span><span>✓ Works on mobile & desktop</span></div>
+    </section>
+
+    <section class="steps-section" id="how">
+      <div class="section-kicker">THREE EASY STEPS</div><h2>From profile link to picture.</h2>
+      <div class="steps-grid">
+        <article class="step-card"><div class="step-number">01</div><div class="step-symbol">⌁</div><h3>Copy the profile URL</h3><p>Open the public Snapchat profile and copy its shareable link.</p></article>
+        <article class="step-card"><div class="step-number">02</div><div class="step-symbol">⌕</div><h3>Paste & preview</h3><p>Paste the link above. SnapView checks for a publicly accessible image.</p></article>
+        <article class="step-card"><div class="step-number">03</div><div class="step-symbol">↓</div><h3>Download</h3><p>If an image is available, preview it and save it to your device.</p></article>
+      </div>
+    </section>
+
+    <section class="notice"><div class="notice-icon">✳</div><div><strong>Built for public information</strong><p>SnapView does not bypass privacy settings, access private accounts, or collect Snapchat passwords. Results depend on what Snapchat makes publicly accessible.</p></div></section>
+
+    <section class="faq-section" id="faq"><div class="section-kicker">GOOD TO KNOW</div><h2>Frequently asked questions</h2>
+      <details><summary>Can I view a private Snapchat profile picture?<span>＋</span></summary><p>No. SnapView only attempts to retrieve images exposed on publicly accessible profile pages. It cannot bypass privacy settings.</p></details>
+      <details><summary>Do I need to log in to Snapchat?<span>＋</span></summary><p>No Snapchat login or password is required. Never enter your Snapchat credentials on third-party websites.</p></details>
+      <details><summary>Why was no image found?<span>＋</span></summary><p>Snapchat may not expose the profile image in its public page metadata, or the profile may be unavailable. This tool cannot guarantee that every profile URL will return an image.</p></details>
+      <details><summary>Can I use SnapView on my phone?<span>＋</span></summary><p>Yes. The layout is responsive and works on modern mobile, tablet, and desktop browsers.</p></details>
+    </section>
+  </main>
+  <footer><a class="brand footer-brand" href="/"><span class="brand-icon">S</span><span>snap<span class="brand-light">view</span></span></a><p>Independent utility. Not affiliated with or endorsed by Snapchat.</p><span>© 2026 SnapView</span></footer>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="app.js"></script>
+</body>
+</html>
