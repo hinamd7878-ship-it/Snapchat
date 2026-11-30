@@ -172,7 +172,7 @@ bannerSection.append(
 
 result.appendChild(bannerSection);
 
-// Create Profile / Stories / Spotlight tabs with Snapchat public embeds.
+// Create Profile / Stories tabs with Snapchat public embeds.
 const contentTabs = document.createElement("section");
 contentTabs.id = "snapview-content-tabs";
 contentTabs.hidden = true;
@@ -191,28 +191,47 @@ const tabsPanel = document.createElement("div");
 tabsPanel.style.cssText = "color:#c9bbdc;font-size:14px;line-height:1.6;";
 
 const tabButtons = {};
-let spotlightUrlInput;
 
-function makeSnapFrame(embedUrl, label) {
+function makeSnapFrame(contentUrl, label) {
   const wrapper = document.createElement("div");
   wrapper.style.cssText = `
-    width:100%; max-width:520px; margin:0 auto;
-    min-height:560px; overflow:hidden; border-radius:14px;
-    background:#08060d;
+    width:100%; max-width:416px; min-height:692px; margin:0 auto;
+    overflow:hidden; border-radius:14px; background:#08060d;
   `;
 
-  const frame = document.createElement("iframe");
-  frame.src = embedUrl;
-  frame.title = label;
-  frame.loading = "lazy";
-  frame.allow = "autoplay; fullscreen; picture-in-picture; encrypted-media";
-  frame.allowFullscreen = true;
-  frame.referrerPolicy = "strict-origin-when-cross-origin";
-  frame.style.cssText = "display:block;width:100%;height:680px;border:0;background:#08060d;";
-  wrapper.appendChild(frame);
+  const quote = document.createElement("blockquote");
+  quote.className = "snapchat-embed";
+  quote.setAttribute("data-snapchat-embed-url", contentUrl);
+  quote.setAttribute("data-snapchat-embed-width", "416");
+  quote.setAttribute("data-snapchat-embed-height", "692");
+  quote.setAttribute("data-snapchat-embed-title", label);
+  quote.style.cssText = "width:100%;min-height:692px;margin:0;border:0;";
+
+  wrapper.appendChild(quote);
+
+  // Snapchat's official embed loader converts the blockquote into its player.
+  // Reload the script after inserting each dynamic embed so new blockquotes
+  // are scanned; no custom/private media extraction is performed.
+  const previous = document.getElementById("snapchat-embed-loader");
+  if (previous) previous.remove();
+
+  const script = document.createElement("script");
+  script.id = "snapchat-embed-loader";
+  script.async = true;
+  script.src = "https://www.snapchat.com/embed.js";
+  script.onerror = () => {
+    const fallback = document.createElement("a");
+    fallback.href = contentUrl;
+    fallback.target = "_blank";
+    fallback.rel = "noopener noreferrer";
+    fallback.textContent = "Open this public content on Snapchat";
+    fallback.style.cssText = "display:block;padding:16px;color:#d6baff;";
+    wrapper.appendChild(fallback);
+  };
+  document.body.appendChild(script);
+
   return wrapper;
 }
-
 async function resolveSnapchatEmbed(contentUrl) {
   const response = await fetch(`${API_BASE}/api/embed`, {
     method: "POST",
@@ -325,60 +344,12 @@ function showTab(tabName) {
     return;
   }
 
-  if (tabName === "spotlight") {
-    const heading = document.createElement("p");
-    heading.textContent = "Paste a public Spotlight share link to play it here.";
-    tabsPanel.appendChild(heading);
 
-    const formRow = document.createElement("form");
-    formRow.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 16px;";
-
-    spotlightUrlInput = document.createElement("input");
-    spotlightUrlInput.type = "url";
-    spotlightUrlInput.placeholder = "https://www.snapchat.com/spotlight/…";
-    spotlightUrlInput.required = true;
-    spotlightUrlInput.style.cssText = `
-      flex:1 1 230px; min-width:0; padding:12px;
-      border:1px solid rgba(180,140,255,.3); border-radius:10px;
-      background:#15101f; color:#fff;
-    `;
-
-    const playButton = document.createElement("button");
-    playButton.type = "submit";
-    playButton.textContent = "▶ Play Spotlight";
-    playButton.style.cssText = `
-      padding:12px 16px; border:0; border-radius:10px;
-      background:linear-gradient(90deg,#a879ff,#d08cff);
-      color:#171020; font-weight:700; cursor:pointer;
-    `;
-
-    const playerArea = document.createElement("div");
-    formRow.append(spotlightUrlInput, playButton);
-    tabsPanel.append(formRow, playerArea);
-
-    formRow.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      playerArea.replaceChildren();
-      const status = document.createElement("p");
-      status.textContent = "Preparing Snapchat Spotlight player…";
-      playerArea.appendChild(status);
-
-      try {
-        const embedUrl = await resolveSnapchatEmbed(spotlightUrlInput.value.trim());
-        status.remove();
-        playerArea.appendChild(makeSnapFrame(embedUrl, "Snapchat Spotlight video"));
-        await addPublicDownloadOption(playerArea, spotlightUrlInput.value.trim());
-      } catch (error) {
-        status.textContent = error.message;
-      }
-    });
-  }
 }
 
 [
   ["profile", "Profile"],
-  ["stories", "Stories"],
-  ["spotlight", "Spotlight"]
+  ["stories", "Stories"]
 ].forEach(([name, label]) => {
   const button = document.createElement("button");
   button.type = "button";
@@ -411,6 +382,7 @@ form.addEventListener("submit", async (event) => {
   currentSourceProfileUrl = url;
 
   bannerSection.hidden = true;
+  image.hidden = false;
   bannerImage.removeAttribute("src");
 
   if (!validSnapchatUrl(url)) {
@@ -448,10 +420,6 @@ form.addEventListener("submit", async (event) => {
     // Support old imageUrl response as a fallback.
     const profileSource = data.profileImageUrl || data.imageUrl || null;
     const bannerSource = data.bannerImageUrl || null;
-
-    if (!profileSource && !bannerSource) {
-      throw new Error("No public profile images were returned.");
-    }
 
     title.textContent = data.title || "Snapchat profile";
 
@@ -514,18 +482,22 @@ form.addEventListener("submit", async (event) => {
       bannerSection.hidden = false;
     }
 
-    // Show result even if only banner is available.
+    // Show profile area and content tabs even if Snapchat exposes no images.
     if (!profileSource) {
-      result.hidden = false;
-      contentTabs.hidden = false;
-      result.scrollIntoView({
-        behavior: "smooth",
-        block: "nearest"
-      });
+      image.hidden = true;
+    } else {
+      image.hidden = false;
     }
 
+    result.hidden = false;
+    contentTabs.hidden = false;
+    result.scrollIntoView({
+      behavior: "smooth",
+      block: "nearest"
+    });
+
     showTab(
-      ["profile", "stories", "spotlight"].includes(selectedTab)
+      ["profile", "stories"].includes(selectedTab)
         ? selectedTab
         : "profile"
     );
@@ -636,7 +608,7 @@ if (incomingProfileUrl) {
   if (validSnapchatUrl(incomingProfileUrl)) {
     urlInput.value = incomingProfileUrl;
 
-    if (["profile", "stories", "spotlight"].includes(requestedTab)) {
+    if (["profile", "stories"].includes(requestedTab)) {
       selectedTab = requestedTab;
     } else {
       selectedTab = "profile";
@@ -651,6 +623,6 @@ if (incomingProfileUrl) {
       "The Snapchat link received from Telegram is not a valid public profile URL.";
     errorBox.hidden = false;
   }
-} else if (["profile", "stories", "spotlight"].includes(requestedTab)) {
+} else if (["profile", "stories"].includes(requestedTab)) {
   selectedTab = requestedTab;
 }
