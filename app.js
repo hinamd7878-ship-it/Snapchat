@@ -1,4 +1,3 @@
-
 const API_BASE = "https://patient-math-d324.gith3620.workers.dev";
 
 const form = document.getElementById("lookup-form");
@@ -15,6 +14,13 @@ let currentProfileUrl = "";
 let currentBannerUrl = "";
 let currentFilename = "snapview-profile";
 let toastTimer = null;
+let selectedTab = "profile";
+
+// Read Telegram redirect parameters.
+// Example: ?url=https%3A%2F%2Fwww.snapchat.com%2Fadd%2Fusername&tab=stories
+const pageParams = new URLSearchParams(window.location.search);
+const incomingProfileUrl = pageParams.get("url") || "";
+const requestedTab = (pageParams.get("tab") || "profile").toLowerCase();
 
 // Notifications
 function notify(message) {
@@ -32,8 +38,10 @@ function notify(message) {
 function setBusy(busy) {
   searchBtn.disabled = busy;
 
-  searchBtn.querySelector(".btn-label").textContent =
-    busy ? "Searching..." : "View profile picture";
+  const label = searchBtn.querySelector(".btn-label");
+  if (label) {
+    label.textContent = busy ? "Searching..." : "View profile picture";
+  }
 
   loading.hidden = !busy;
 }
@@ -51,6 +59,17 @@ function validSnapchatUrl(value) {
     );
   } catch {
     return false;
+  }
+}
+
+// Get a safe username-based filename
+function getProfileFilename(profileUrl) {
+  try {
+    const parsed = new URL(profileUrl);
+    const username = parsed.pathname.split("/").filter(Boolean)[1];
+    return (username || "snapview-profile").replace(/[^a-z0-9_-]/gi, "-");
+  } catch {
+    return "snapview-profile";
   }
 }
 
@@ -87,7 +106,6 @@ async function downloadImage(imageUrl, filename) {
 }
 
 // Create banner preview section dynamically.
-// No extra HTML file or backend is needed.
 const bannerSection = document.createElement("section");
 
 bannerSection.id = "banner-section";
@@ -153,6 +171,88 @@ bannerSection.append(
 
 result.appendChild(bannerSection);
 
+// Create Profile / Stories / Spotlight tabs.
+// Stories and Spotlight are UI placeholders until the Worker provides
+// supported public-content endpoints. This code does not bypass privacy.
+const contentTabs = document.createElement("section");
+contentTabs.id = "snapview-content-tabs";
+contentTabs.hidden = true;
+contentTabs.style.cssText = `
+  margin-top: 22px;
+  padding: 18px;
+  border: 1px solid rgba(180, 140, 255, 0.25);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.03);
+`;
+
+const tabsNav = document.createElement("div");
+tabsNav.style.cssText = `
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 16px;
+`;
+
+const tabsPanel = document.createElement("div");
+tabsPanel.style.cssText = `
+  color: #c9bbdc;
+  font-size: 14px;
+  line-height: 1.6;
+`;
+
+const tabButtons = {};
+
+function showTab(tabName) {
+  selectedTab = tabName;
+
+  Object.entries(tabButtons).forEach(([name, button]) => {
+    const active = name === tabName;
+    button.style.background = active
+      ? "linear-gradient(90deg, #a879ff, #d08cff)"
+      : "rgba(255,255,255,0.06)";
+    button.style.color = active ? "#171020" : "#eee5ff";
+    button.style.borderColor = active
+      ? "transparent"
+      : "rgba(180,140,255,0.25)";
+  });
+
+  if (tabName === "profile") {
+    tabsPanel.textContent =
+      "Profile Picture and Profile Banner are shown above when publicly available.";
+  } else if (tabName === "stories") {
+    tabsPanel.textContent =
+      "Stories preview is not connected yet. The current Worker API does not provide a public Stories endpoint. Only publicly accessible Stories can be shown once that API support is added.";
+  } else if (tabName === "spotlight") {
+    tabsPanel.textContent =
+      "Spotlight preview is not connected yet. The current Worker API does not provide a public Spotlight endpoint. Only publicly accessible Spotlight content can be shown once that API support is added.";
+  }
+}
+
+[
+  ["profile", "Profile"],
+  ["stories", "Stories"],
+  ["spotlight", "Spotlight"]
+].forEach(([name, label]) => {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = label;
+  button.style.cssText = `
+    padding: 10px 18px;
+    border: 1px solid rgba(180,140,255,0.25);
+    border-radius: 10px;
+    background: rgba(255,255,255,0.06);
+    color: #eee5ff;
+    font-weight: 700;
+    cursor: pointer;
+  `;
+  button.addEventListener("click", () => showTab(name));
+  tabButtons[name] = button;
+  tabsNav.appendChild(button);
+});
+
+contentTabs.append(tabsNav, tabsPanel);
+result.insertAdjacentElement("afterend", contentTabs);
+
 // Search profile
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -160,6 +260,7 @@ form.addEventListener("submit", async (event) => {
   const url = urlInput.value.trim();
 
   result.hidden = true;
+  contentTabs.hidden = true;
   errorBox.hidden = true;
 
   currentProfileUrl = "";
@@ -176,6 +277,7 @@ form.addEventListener("submit", async (event) => {
     return;
   }
 
+  currentFilename = getProfileFilename(url);
   setBusy(true);
 
   try {
@@ -215,6 +317,7 @@ form.addEventListener("submit", async (event) => {
 
       image.onload = () => {
         result.hidden = false;
+        contentTabs.hidden = false;
         result.scrollIntoView({
           behavior: "smooth",
           block: "nearest"
@@ -259,7 +362,6 @@ form.addEventListener("submit", async (event) => {
       bannerDownloadButton.hidden = false;
       bannerUnavailable.hidden = true;
       bannerImage.src = currentBannerUrl;
-
     } else {
       currentBannerUrl = "";
       bannerImage.hidden = true;
@@ -271,11 +373,18 @@ form.addEventListener("submit", async (event) => {
     // Show result even if only banner is available.
     if (!profileSource) {
       result.hidden = false;
+      contentTabs.hidden = false;
       result.scrollIntoView({
         behavior: "smooth",
         block: "nearest"
       });
     }
+
+    showTab(
+      ["profile", "stories", "spotlight"].includes(selectedTab)
+        ? selectedTab
+        : "profile"
+    );
 
   } catch (error) {
     console.error("SnapView API Error:", error);
@@ -297,6 +406,7 @@ document.getElementById("clear-btn").addEventListener("click", () => {
   urlInput.value = "";
 
   result.hidden = true;
+  contentTabs.hidden = true;
   errorBox.hidden = true;
 
   image.removeAttribute("src");
@@ -306,6 +416,7 @@ document.getElementById("clear-btn").addEventListener("click", () => {
 
   currentProfileUrl = "";
   currentBannerUrl = "";
+  currentFilename = "snapview-profile";
 
   urlInput.focus();
 });
@@ -373,3 +484,28 @@ document.getElementById("copy-btn").addEventListener("click", async () => {
     notify("Copy failed. Check browser clipboard permissions.");
   }
 });
+
+// Telegram website redirect support:
+// Automatically fill the Snapchat URL and start the profile lookup.
+if (incomingProfileUrl) {
+  if (validSnapchatUrl(incomingProfileUrl)) {
+    urlInput.value = incomingProfileUrl;
+
+    if (["profile", "stories", "spotlight"].includes(requestedTab)) {
+      selectedTab = requestedTab;
+    } else {
+      selectedTab = "profile";
+    }
+
+    // Wait for the page controls to be ready, then submit the form.
+    window.addEventListener("load", () => {
+      form.requestSubmit();
+    }, { once: true });
+  } else {
+    errorBox.textContent =
+      "The Snapchat link received from Telegram is not a valid public profile URL.";
+    errorBox.hidden = false;
+  }
+} else if (["profile", "stories", "spotlight"].includes(requestedTab)) {
+  selectedTab = requestedTab;
+}
