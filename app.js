@@ -15,6 +15,7 @@ let currentBannerUrl = "";
 let currentFilename = "snapview-profile";
 let toastTimer = null;
 let selectedTab = "profile";
+let currentSourceProfileUrl = "";
 
 // Read Telegram redirect parameters.
 // Example: ?url=https%3A%2F%2Fwww.snapchat.com%2Fadd%2Fusername&tab=stories
@@ -171,9 +172,7 @@ bannerSection.append(
 
 result.appendChild(bannerSection);
 
-// Create Profile / Stories / Spotlight tabs.
-// Stories and Spotlight are UI placeholders until the Worker provides
-// supported public-content endpoints. This code does not bypass privacy.
+// Create Profile / Stories / Spotlight tabs with Snapchat public embeds.
 const contentTabs = document.createElement("section");
 contentTabs.id = "snapview-content-tabs";
 contentTabs.hidden = true;
@@ -186,21 +185,47 @@ contentTabs.style.cssText = `
 `;
 
 const tabsNav = document.createElement("div");
-tabsNav.style.cssText = `
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-bottom: 16px;
-`;
+tabsNav.style.cssText = "display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px;";
 
 const tabsPanel = document.createElement("div");
-tabsPanel.style.cssText = `
-  color: #c9bbdc;
-  font-size: 14px;
-  line-height: 1.6;
-`;
+tabsPanel.style.cssText = "color:#c9bbdc;font-size:14px;line-height:1.6;";
 
 const tabButtons = {};
+let spotlightUrlInput;
+
+function makeSnapFrame(embedUrl, label) {
+  const wrapper = document.createElement("div");
+  wrapper.style.cssText = `
+    width:100%; max-width:520px; margin:0 auto;
+    min-height:560px; overflow:hidden; border-radius:14px;
+    background:#08060d;
+  `;
+
+  const frame = document.createElement("iframe");
+  frame.src = embedUrl;
+  frame.title = label;
+  frame.loading = "lazy";
+  frame.allow = "autoplay; fullscreen; picture-in-picture; encrypted-media";
+  frame.allowFullscreen = true;
+  frame.referrerPolicy = "strict-origin-when-cross-origin";
+  frame.style.cssText = "display:block;width:100%;height:680px;border:0;background:#08060d;";
+  wrapper.appendChild(frame);
+  return wrapper;
+}
+
+async function resolveSnapchatEmbed(contentUrl) {
+  const response = await fetch(`${API_BASE}/api/embed`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url: contentUrl })
+  });
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.embedUrl) {
+    throw new Error(data.error || "This Snapchat link cannot be embedded.");
+  }
+  return data.embedUrl;
+}
 
 function showTab(tabName) {
   selectedTab = tabName;
@@ -211,20 +236,97 @@ function showTab(tabName) {
       ? "linear-gradient(90deg, #a879ff, #d08cff)"
       : "rgba(255,255,255,0.06)";
     button.style.color = active ? "#171020" : "#eee5ff";
-    button.style.borderColor = active
-      ? "transparent"
-      : "rgba(180,140,255,0.25)";
+    button.style.borderColor = active ? "transparent" : "rgba(180,140,255,0.25)";
   });
 
+  tabsPanel.replaceChildren();
+
   if (tabName === "profile") {
-    tabsPanel.textContent =
-      "Profile Picture and Profile Banner are shown above when publicly available.";
-  } else if (tabName === "stories") {
-    tabsPanel.textContent =
-      "Stories preview is not connected yet. The current Worker API does not provide a public Stories endpoint. Only publicly accessible Stories can be shown once that API support is added.";
-  } else if (tabName === "spotlight") {
-    tabsPanel.textContent =
-      "Spotlight preview is not connected yet. The current Worker API does not provide a public Spotlight endpoint. Only publicly accessible Spotlight content can be shown once that API support is added.";
+    const note = document.createElement("p");
+    note.textContent = "Profile Picture and Profile Banner are shown above when publicly available.";
+    tabsPanel.appendChild(note);
+    return;
+  }
+
+  if (tabName === "stories") {
+    const note = document.createElement("p");
+    note.textContent = "Public Stories from this profile (if Snapchat makes them available for embedding) appear below.";
+    tabsPanel.appendChild(note);
+
+    if (!currentSourceProfileUrl) {
+      note.textContent = "Search a Snapchat public profile first.";
+      return;
+    }
+
+    const loadingNote = document.createElement("p");
+    loadingNote.textContent = "Loading Snapchat public profile embed…";
+    tabsPanel.appendChild(loadingNote);
+
+    resolveSnapchatEmbed(currentSourceProfileUrl)
+      .then((embedUrl) => {
+        if (selectedTab !== "stories") return;
+        loadingNote.remove();
+        tabsPanel.appendChild(makeSnapFrame(embedUrl, "Snapchat public profile and Stories"));
+      })
+      .catch((error) => {
+        loadingNote.textContent = `${error.message} You can open the public profile directly on Snapchat.`;
+        const link = document.createElement("a");
+        link.href = currentSourceProfileUrl;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = "Open Snapchat profile";
+        link.style.cssText = "display:inline-block;margin-top:10px;color:#c9a7ff;";
+        tabsPanel.appendChild(link);
+      });
+    return;
+  }
+
+  if (tabName === "spotlight") {
+    const heading = document.createElement("p");
+    heading.textContent = "Paste a public Spotlight share link to play it here.";
+    tabsPanel.appendChild(heading);
+
+    const formRow = document.createElement("form");
+    formRow.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 16px;";
+
+    spotlightUrlInput = document.createElement("input");
+    spotlightUrlInput.type = "url";
+    spotlightUrlInput.placeholder = "https://www.snapchat.com/spotlight/…";
+    spotlightUrlInput.required = true;
+    spotlightUrlInput.style.cssText = `
+      flex:1 1 230px; min-width:0; padding:12px;
+      border:1px solid rgba(180,140,255,.3); border-radius:10px;
+      background:#15101f; color:#fff;
+    `;
+
+    const playButton = document.createElement("button");
+    playButton.type = "submit";
+    playButton.textContent = "▶ Play Spotlight";
+    playButton.style.cssText = `
+      padding:12px 16px; border:0; border-radius:10px;
+      background:linear-gradient(90deg,#a879ff,#d08cff);
+      color:#171020; font-weight:700; cursor:pointer;
+    `;
+
+    const playerArea = document.createElement("div");
+    formRow.append(spotlightUrlInput, playButton);
+    tabsPanel.append(formRow, playerArea);
+
+    formRow.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      playerArea.replaceChildren();
+      const status = document.createElement("p");
+      status.textContent = "Preparing Snapchat Spotlight player…";
+      playerArea.appendChild(status);
+
+      try {
+        const embedUrl = await resolveSnapchatEmbed(spotlightUrlInput.value.trim());
+        status.remove();
+        playerArea.appendChild(makeSnapFrame(embedUrl, "Snapchat Spotlight video"));
+      } catch (error) {
+        status.textContent = error.message;
+      }
+    });
   }
 }
 
@@ -237,13 +339,9 @@ function showTab(tabName) {
   button.type = "button";
   button.textContent = label;
   button.style.cssText = `
-    padding: 10px 18px;
-    border: 1px solid rgba(180,140,255,0.25);
-    border-radius: 10px;
-    background: rgba(255,255,255,0.06);
-    color: #eee5ff;
-    font-weight: 700;
-    cursor: pointer;
+    padding:10px 18px;border:1px solid rgba(180,140,255,.25);
+    border-radius:10px;background:rgba(255,255,255,.06);
+    color:#eee5ff;font-weight:700;cursor:pointer;
   `;
   button.addEventListener("click", () => showTab(name));
   tabButtons[name] = button;
@@ -265,6 +363,7 @@ form.addEventListener("submit", async (event) => {
 
   currentProfileUrl = "";
   currentBannerUrl = "";
+  currentSourceProfileUrl = url;
 
   bannerSection.hidden = true;
   bannerImage.removeAttribute("src");
@@ -416,6 +515,7 @@ document.getElementById("clear-btn").addEventListener("click", () => {
 
   currentProfileUrl = "";
   currentBannerUrl = "";
+  currentSourceProfileUrl = "";
   currentFilename = "snapview-profile";
 
   urlInput.focus();
