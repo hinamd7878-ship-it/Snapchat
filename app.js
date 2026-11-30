@@ -227,6 +227,49 @@ async function resolveSnapchatEmbed(contentUrl) {
   return data.embedUrl;
 }
 
+async function addPublicDownloadOption(container, contentUrl) {
+  const actions = document.createElement("div");
+  actions.style.cssText = "display:flex;flex-wrap:wrap;gap:10px;margin:14px 0;";
+  const downloadButton = document.createElement("button");
+  downloadButton.type = "button";
+  downloadButton.textContent = "⬇️ Check Download Availability";
+  downloadButton.style.cssText = `
+    padding:11px 16px;border:0;border-radius:10px;
+    background:linear-gradient(90deg,#a879ff,#d08cff);
+    color:#171020;font-weight:700;cursor:pointer;
+  `;
+  const status = document.createElement("span");
+  status.style.cssText = "align-self:center;color:#c9bbdc;font-size:13px;";
+  downloadButton.addEventListener("click", async () => {
+    downloadButton.disabled = true;
+    status.textContent = "Checking public media…";
+    try {
+      const response = await fetch(`${API_BASE}/api/public-media`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: contentUrl })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.available || !data.mediaUrl) {
+        status.textContent = data.error || "Direct download is not available for this content.";
+        return;
+      }
+      const link = document.createElement("a");
+      link.href = data.mediaUrl;
+      link.download = "snapview-public-content.mp4";
+      link.textContent = "⬇️ Download video";
+      link.style.cssText = "color:#d6baff;font-weight:700;";
+      actions.replaceChildren(link);
+    } catch (error) {
+      status.textContent = error.message || "Could not check download availability.";
+    } finally {
+      downloadButton.disabled = false;
+    }
+  });
+  actions.append(downloadButton, status);
+  container.appendChild(actions);
+}
+
 function showTab(tabName) {
   selectedTab = tabName;
 
@@ -263,10 +306,11 @@ function showTab(tabName) {
     tabsPanel.appendChild(loadingNote);
 
     resolveSnapchatEmbed(currentSourceProfileUrl)
-      .then((embedUrl) => {
+      .then(async (embedUrl) => {
         if (selectedTab !== "stories") return;
         loadingNote.remove();
         tabsPanel.appendChild(makeSnapFrame(embedUrl, "Snapchat public profile and Stories"));
+        await addPublicDownloadOption(tabsPanel, currentSourceProfileUrl);
       })
       .catch((error) => {
         loadingNote.textContent = `${error.message} You can open the public profile directly on Snapchat.`;
@@ -323,6 +367,7 @@ function showTab(tabName) {
         const embedUrl = await resolveSnapchatEmbed(spotlightUrlInput.value.trim());
         status.remove();
         playerArea.appendChild(makeSnapFrame(embedUrl, "Snapchat Spotlight video"));
+        await addPublicDownloadOption(playerArea, spotlightUrlInput.value.trim());
       } catch (error) {
         status.textContent = error.message;
       }
