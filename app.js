@@ -268,15 +268,15 @@ function makeSnapFrame(contentUrl, label) {
 async function showPublicContent(contentType) {
   contentViewer.replaceChildren();
 
-  const title = document.createElement("h4");
-  title.textContent = contentType === "stories" ? "Public Stories" : "Spotlight Videos";
-  title.style.cssText = "margin:0 0 8px;color:#f0eaff;font-size:17px;";
+  const heading = document.createElement("h4");
+  heading.textContent = contentType === "stories" ? "Public Stories" : "Spotlight Videos";
+  heading.style.cssText = "margin:0 0 8px;color:#f0eaff;font-size:17px;";
   const status = document.createElement("p");
   status.textContent = contentType === "stories"
-    ? "Loading public profile Stories player…"
-    : "Finding Spotlight videos published on this profile…";
+    ? "Loading publicly available Stories…"
+    : "Loading publicly available Spotlight videos…";
   status.style.cssText = "margin:0;color:#b9a9d3;font-size:13px;";
-  contentViewer.append(title, status);
+  contentViewer.append(heading, status);
 
   if (!currentSourceProfileUrl) {
     status.textContent = "Search a Snapchat public profile first.";
@@ -284,70 +284,143 @@ async function showPublicContent(contentType) {
   }
 
   try {
-    if (contentType === "stories") {
-      const response = await fetch(`${API_BASE}/api/embed`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: currentSourceProfileUrl })
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data.embedUrl) {
-        throw new Error(data.error || "Snapchat public profile player is unavailable.");
-      }
-
-      status.remove();
-      contentViewer.appendChild(makeSnapFrame(data.embedUrl, "Snapchat Public Stories"));
-      const note = document.createElement("p");
-      note.textContent = "This player shows public Stories only when the profile owner has made Stories available on their Public Profile.";
-      note.style.cssText = "margin:10px 0 0;color:#b9a9d3;font-size:12px;";
-      contentViewer.appendChild(note);
-      return;
-    }
-
     const response = await fetch(`${API_BASE}/api/public-content`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ url: currentSourceProfileUrl })
     });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || "Could not retrieve public Spotlight links.");
+    if (!response.ok) throw new Error(data.error || "Could not retrieve public content.");
 
-    const spotlightLinks = Array.isArray(data.spotlights) ? data.spotlights : [];
+    const items = contentType === "stories"
+      ? (Array.isArray(data.stories) ? data.stories : [])
+      : (Array.isArray(data.spotlights) ? data.spotlights : []);
+
+    // The profile embed is a useful Stories fallback, but it is not an individual story item.
+    if (!items.length && contentType === "stories") {
+      const profileResponse = await fetch(`${API_BASE}/api/embed`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url: currentSourceProfileUrl })
+      });
+      const profileData = await profileResponse.json().catch(() => ({}));
+      if (profileResponse.ok && profileData.embedUrl) {
+        items.push(profileData.embedUrl);
+      }
+    }
+
     status.remove();
 
-    if (!spotlightLinks.length) {
+    if (!items.length) {
       const note = document.createElement("p");
-      note.textContent = "No public Spotlight links were found in the profile page response. If the profile has Spotlight videos in Snapchat but none appear here, Snapchat may be loading those links dynamically.";
+      note.textContent = contentType === "stories"
+        ? "No individual public Story links were exposed by Snapchat for this profile."
+        : "No individual public Spotlight links were exposed by Snapchat for this profile.";
       note.style.cssText = "color:#b9a9d3;font-size:13px;";
       contentViewer.appendChild(note);
       const open = document.createElement("a");
       open.href = canonicalSnapchatUrl(currentSourceProfileUrl);
       open.target = "_blank";
       open.rel = "noopener noreferrer";
-      open.textContent = "Open this profile's Spotlight section on Snapchat";
+      open.textContent = `Open ${contentType === "stories" ? "Stories" : "Spotlight"} on Snapchat`;
       open.style.cssText = "display:inline-block;margin-top:8px;color:#d6baff;";
       contentViewer.appendChild(open);
       return;
     }
 
-    spotlightLinks.forEach((link, index) => {
-      const card = document.createElement("article");
-      card.style.cssText = "margin:14px 0;padding:12px;border:1px solid rgba(180,140,255,.22);border-radius:14px;background:rgba(255,255,255,.025);";
-      const heading = document.createElement("h5");
-      heading.textContent = `Spotlight ${index + 1}`;
-      heading.style.cssText = "margin:0 0 8px;color:#f0eaff;font-size:14px;";
-      card.append(heading, makeSnapFrame(link, `Snapchat Spotlight ${index + 1}`));
-      contentViewer.appendChild(card);
+    let index = 0;
+    const playerHost = document.createElement("div");
+    playerHost.style.cssText = "margin-top:12px;";
+    const controls = document.createElement("div");
+    controls.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;";
+    const previous = document.createElement("button");
+    const next = document.createElement("button");
+    const counter = document.createElement("span");
+    const download = document.createElement("button");
+    const controlStyle = "padding:11px 14px;border:0;border-radius:10px;background:linear-gradient(90deg,#a879ff,#d08cff);color:#171020;font-weight:800;cursor:pointer;";
+    [previous, next, download].forEach(button => {
+      button.type = "button";
+      button.style.cssText = controlStyle;
     });
+    previous.textContent = "← Previous";
+    next.textContent = "Next →";
+    download.textContent = "⬇ Download this item";
+    counter.style.cssText = "color:#d9c9ef;font-size:13px;white-space:nowrap;";
+    controls.append(previous, counter, next);
+
+    const downloadRow = document.createElement("div");
+    downloadRow.style.cssText = "display:flex;justify-content:center;margin-top:10px;";
+    downloadRow.appendChild(download);
+    contentViewer.append(playerHost, controls, downloadRow);
+
+    function renderItem() {
+      const itemUrl = items[index];
+      playerHost.replaceChildren();
+      downloadRow.replaceChildren(download);
+
+      const itemTitle = document.createElement("p");
+      itemTitle.textContent = `${contentType === "stories" ? "Story" : "Spotlight"} ${index + 1}`;
+      itemTitle.style.cssText = "margin:0 0 8px;color:#f0eaff;font-weight:700;";
+      playerHost.appendChild(itemTitle);
+      playerHost.appendChild(makeSnapFrame(itemUrl, `${contentType} ${index + 1}`));
+
+      counter.textContent = `${index + 1} / ${items.length}`;
+      previous.disabled = index === 0;
+      next.disabled = index === items.length - 1;
+      previous.style.opacity = previous.disabled ? "0.4" : "1";
+      next.style.opacity = next.disabled ? "0.4" : "1";
+      download.disabled = false;
+      download.textContent = "⬇ Download this item";
+      download.onclick = async () => {
+        download.disabled = true;
+        download.textContent = "Checking…";
+        try {
+          const mediaResponse = await fetch(`${API_BASE}/api/public-media`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ url: itemUrl })
+          });
+          const media = await mediaResponse.json().catch(() => ({}));
+          if (!mediaResponse.ok || !media.available || !media.mediaUrl) {
+            throw new Error(media.error || "Snapchat does not expose a direct downloadable video for this item.");
+          }
+          const link = document.createElement("a");
+          link.href = media.mediaUrl;
+          link.download = `snapview-${contentType}-${index + 1}.mp4`;
+          link.textContent = "Download MP4";
+          link.style.cssText = "display:inline-block;margin-top:8px;color:#d6baff;font-weight:700;";
+          downloadRow.replaceChildren(link);
+        } catch (error) {
+          download.textContent = "Download unavailable";
+          download.title = error.message;
+          download.disabled = false;
+        }
+      };
+    }
+
+    previous.addEventListener("click", () => {
+      if (index > 0) { index--; renderItem(); }
+    });
+    next.addEventListener("click", () => {
+      if (index < items.length - 1) { index++; renderItem(); }
+    });
+
+    // Touch swipe gestures: swipe left for next, right for previous.
+    let touchStartX = 0;
+    playerHost.addEventListener("touchstart", event => {
+      touchStartX = event.changedTouches[0]?.screenX || 0;
+    }, { passive: true });
+    playerHost.addEventListener("touchend", event => {
+      const endX = event.changedTouches[0]?.screenX || 0;
+      const delta = endX - touchStartX;
+      if (Math.abs(delta) < 55) return;
+      if (delta < 0 && index < items.length - 1) { index++; renderItem(); }
+      if (delta > 0 && index > 0) { index--; renderItem(); }
+    }, { passive: true });
+
+    renderItem();
   } catch (error) {
-    status.textContent = error.message || "Could not load Snapchat public content.";
-    const open = document.createElement("a");
-    open.href = canonicalSnapchatUrl(currentSourceProfileUrl);
-    open.target = "_blank";
-    open.rel = "noopener noreferrer";
-    open.textContent = "Open public Snapchat profile";
-    open.style.cssText = "display:inline-block;margin-top:10px;color:#d6baff;";
-    contentViewer.appendChild(open);
+    status.textContent = error.message || "Could not load public content.";
   }
 }
 
