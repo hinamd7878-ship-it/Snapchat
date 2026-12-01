@@ -392,8 +392,16 @@ async function showPublicContent(contentType) {
           downloadRow.replaceChildren(link);
         } catch (error) {
           download.textContent = "Download unavailable";
-          download.title = error.message;
           download.disabled = false;
+          download.title = error.message || "No direct public video file is available.";
+          let message = downloadRow.querySelector("[data-download-error]");
+          if (!message) {
+            message = document.createElement("p");
+            message.dataset.downloadError = "true";
+            message.style.cssText = "margin:8px 0 0;color:#ffb7c0;font-size:12px;text-align:center;";
+            downloadRow.appendChild(message);
+          }
+          message.textContent = error.message || "Snapchat has not exposed a direct downloadable video file for this item.";
         }
       };
     }
